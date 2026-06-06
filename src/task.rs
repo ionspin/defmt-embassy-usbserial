@@ -1,5 +1,6 @@
 //! Main task that runs the USB transport layer.
 
+use core::cmp::min;
 use embassy_time::{Duration, Timer};
 use embassy_usb::{
     Builder, Config,
@@ -87,13 +88,15 @@ pub async fn logger<'d, D: Driver<'d>>(mut sender: Sender<'d, D>, ctrl: ControlC
             // Wait for data to be available.
             let readable = consumer.readable_bytes().await;
             let readable_bytes = readable.len();
-
-            if Err(EndpointError::Disabled) == sender.write_packet(&readable).await
+            let available_bytes_or_max_bytes = min(readable_bytes, MAX_PACKET_SIZE as usize);
+            if Err(EndpointError::Disabled) == sender.write_packet(&readable[..available_bytes_or_max_bytes]).await
                 || readable_bytes as u8 == MAX_PACKET_SIZE && Err(EndpointError::Disabled) == sender.write_packet(&[]).await
             {
                 sender.wait_connection().await;
-            };
-            readable.consume(readable_bytes);
+            } else {
+                readable.consume(available_bytes_or_max_bytes);
+            }
+
 
 
             // match sender.write_packet(&readable).await {
