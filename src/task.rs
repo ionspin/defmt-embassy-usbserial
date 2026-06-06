@@ -9,6 +9,8 @@ use embassy_usb::{
 use embassy_usb::class::cdc_acm::CdcAcmError;
 use static_cell::{ConstStaticCell, StaticCell};
 
+pub const MAX_PACKET_SIZE: u8 = 64;
+
 // TODO: Document the RAM usage of these buffers.
 
 /// Config descriptor buffer
@@ -65,9 +67,9 @@ pub async fn run<D: Driver<'static>>(driver: D, config: Config<'static>) {
 pub async fn logger<'d, D: Driver<'d>>(mut sender: Sender<'d, D>, ctrl: ControlChanged<'d>) {
     // Get a reference to the controller.
     let mut consumer = super::controller::RING_BUFFER.consumer();
-    while !(sender.dtr() && sender.rts()) {
-        ctrl.control_changed().await;
-    }
+    // while !(sender.dtr() && sender.rts()) {
+    //     ctrl.control_changed().await;
+    // }
     'main: loop {
         // Wait for the device to be connected.
         sender.wait_connection().await;
@@ -76,29 +78,38 @@ pub async fn logger<'d, D: Driver<'d>>(mut sender: Sender<'d, D>, ctrl: ControlC
         // host is ready to receive it, which will cause the host to drop the data.
         // Continually attempt to write buffered defmt bytes out over USB.
         loop {
-            while !(sender.rts()) {
-                ctrl.control_changed().await;
-                Timer::after(Duration::from_millis(10)).await;
-            }
+            // while !sender.rts() {
+            //     ctrl.control_changed().await;
+            //     Timer::after(Duration::from_millis(10)).await;
+            // }
 
 
             // Wait for data to be available.
             let readable = consumer.readable_bytes().await;
             let readable_bytes = readable.len();
-            match sender.write_packet(&readable).await {
-                Err(EndpointError::Disabled) => {
-                    // USB endpoint is now disabled. Wait for reconnection and
-                    // hope we're using rzcobs encoding.
-                    continue 'main;
-                }
-                Err(EndpointError::BufferOverflow) => {
-                    unreachable!("Sent chunks are limited to Sender max packet size.")
-                }
-                Ok(_) => {
-                    // Mark the bytes as consumed.
-                    readable.consume(readable_bytes);
-                }
-            }
+
+            if Err(EndpointError::Disabled) == sender.write_packet(&readable).await
+                || readable_bytes as u8 == MAX_PACKET_SIZE && Err(EndpointError::Disabled) == sender.write_packet(&[]).await
+            {
+                sender.wait_connection().await;
+            };
+            readable.consume(readable_bytes);
+
+
+            // match sender.write_packet(&readable).await {
+            //     Err(EndpointError::Disabled) => {
+            //         // USB endpoint is now disabled. Wait for reconnection and
+            //         // hope we're using rzcobs encoding.
+            //         continue 'main;
+            //     }
+            //     Err(EndpointError::BufferOverflow) => {
+            //         unreachable!("Sent chunks are limited to Sender max packet size.")
+            //     }
+            //     Ok(_) => {
+            //         // Mark the bytes as consumed.
+            //         readable.consume(readable_bytes);
+            //     }
+            // }
         }
     }
 }
