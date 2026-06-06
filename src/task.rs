@@ -6,7 +6,7 @@ use embassy_usb::{
     class::cdc_acm::{CdcAcmClass, ControlChanged, Sender, State},
     driver::{Driver, EndpointError},
 };
-
+use embassy_usb::class::cdc_acm::CdcAcmError;
 use static_cell::{ConstStaticCell, StaticCell};
 
 // TODO: Document the RAM usage of these buffers.
@@ -81,8 +81,8 @@ pub async fn logger<'d, D: Driver<'d>>(mut sender: Sender<'d, D>, ctrl: ControlC
 
             // Wait for data to be available.
             let readable = consumer.readable_bytes().await;
-            use embedded_io_async::Write;
-            match sender.write(&readable).await {
+            let readable_bytes = readable.len();
+            match sender.write_packet(&readable).await {
                 Err(EndpointError::Disabled) => {
                     // USB endpoint is now disabled. Wait for reconnection and
                     // hope we're using rzcobs encoding.
@@ -91,9 +91,9 @@ pub async fn logger<'d, D: Driver<'d>>(mut sender: Sender<'d, D>, ctrl: ControlC
                 Err(EndpointError::BufferOverflow) => {
                     unreachable!("Sent chunks are limited to Sender max packet size.")
                 }
-                Ok(bytes_written) => {
+                Ok(_) => {
                     // Mark the bytes as consumed.
-                    readable.consume(bytes_written);
+                    readable.consume(readable_bytes);
                 }
             }
         }
