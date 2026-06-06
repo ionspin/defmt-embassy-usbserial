@@ -65,7 +65,9 @@ pub async fn run<D: Driver<'static>>(driver: D, config: Config<'static>) {
 pub async fn logger<'d, D: Driver<'d>>(mut sender: Sender<'d, D>, ctrl: ControlChanged<'d>) {
     // Get a reference to the controller.
     let mut consumer = super::controller::RING_BUFFER.consumer();
-
+    while !(sender.dtr() && sender.rts()) {
+        ctrl.control_changed().await;
+    }
     'main: loop {
         // Wait for the device to be connected.
         sender.wait_connection().await;
@@ -74,10 +76,11 @@ pub async fn logger<'d, D: Driver<'d>>(mut sender: Sender<'d, D>, ctrl: ControlC
         // host is ready to receive it, which will cause the host to drop the data.
         // Continually attempt to write buffered defmt bytes out over USB.
         loop {
-            while !(sender.dtr() && sender.rts()) {
+            while !(sender.rts()) {
                 ctrl.control_changed().await;
                 Timer::after(Duration::from_millis(10)).await;
             }
+
 
             // Wait for data to be available.
             let readable = consumer.readable_bytes().await;
